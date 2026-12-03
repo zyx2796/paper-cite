@@ -1,2 +1,35 @@
-# paper-cite
-Citation management skill: explainable dedup, bidirectional renumbering, GB/T 7714 formatting, 9-dimension deterministic verification
+# zzu-citation-manager-skill (`weekly-skill/citation-manager 2.0.0`)
+
+面向 **Bohrium AI Product Challenge｜写作04｜参考文献与引用管理** 的可验证引用与文献管理 Skill。
+
+## 目录结构
+- `SKILL.md`：6 步工作流、红线约束与异常处置手册
+- `scripts/ingest_refs.py`：稿件（MD/TeX/TXT/JSON/PDF，含中英文无空格断句与文末 `References` 提取）与文献库解析（`rc=2` 缺文件 / `rc=4` 损坏或无文本层 / `rc=5` 加密）
+- `scripts/ref_engine.py`：可解释去重（`dedup`，支持预印本跨 DOI 合并、中文 bigram 与年份跨度防误合并）、三向引用重排（`renumber`，支持 `[N]`/`\cite{}`/`(Author, Year)`）与候选插引推荐（`suggest`）
+- `scripts/verify_citations.py`：9 维确定性门禁（含 `--strict` 生效、`canonical_id` 元数据回比防伪造、图注错挂拦截、中英主题零重合拦截与歧义阻断）
+- `scripts/make_result.py`：全契约 `result.json`（含 `claim_citation_matrix`、`page_evidence_map`、`human_confirm`、`coverage_stats`）+ 多格式导出
+- `scripts/benchmark_compare.py`：可复算 `--ab-eval` 单元测试工具
+- `scripts/selftest.py`：50 项回归与对抗测试套件
+
+## 快速本地验证
+```bash
+python3 scripts/selftest.py
+python3 scripts/benchmark_compare.py --ab-eval
+```
+
+## 端到端复算记录（zyx2796，2026-12-03）
+
+在本机（Windows, Python 3.11 venv）对合成稿件（Markdown，含 `[NEEDS_CITE_HINT]`）+ 双源文献库
+（BibTeX 5 条 + RIS 4 条，含 DOI 重复、预印本/正式版、同名 Han 不同论文）完整复算
+`parse → dedup → renumber → suggest → verify → finalize → validate`：
+
+| 环节 | 结果 |
+|-|-|
+| parse | 9 条文献、稿件 10 句、引用标记全解析 |
+| dedup | 9→8 条：RIS 重复条目按 **DOI 精确匹配**合并进 BibTeX 正式版并写入 `dedup_log`；同名 Han/Dosovitskiy 不同论文 **2 条防误合并记录**（`non_merge_decisions`） |
+| renumber | gbt7714 顺序编码制双向重排；格式化输出 `[J]/[C]//[EB/OL]` 文献类型标识 + DOI 全保留 |
+| suggest | `[NEEDS_CITE_HINT]` 剪枝论断句正确推荐 Deep Compression（Han 2016），图注/标题行被跳过 |
+| verify | 初轮 5 条 `topic_alignment_warning` 精准抓出「论断-文献主题错配」（如预训练论断挂了剪枝文献）；修正句子语义后 **all_passed: true** |
+| finalize | `status: success`、`case_status: complete`，产物 `manuscript_cited.md` / `references_formatted.md` / `references.bib` / `result.json` 全契约字段齐备 |
+
+50/50 回归与对抗测试通过（`scripts/selftest.py`）。
