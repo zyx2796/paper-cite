@@ -77,6 +77,14 @@ python3 "$SKILL_DIR/scripts/make_result.py" finalize \
 python3 "$SKILL_DIR/scripts/make_result.py" validate --case /input/case.json --result /app/output/result.json
 ```
 
+### Step 6：交付前自检（预算 ≤ 2 次请求）
+重读 `/app/output/result.json` 并逐项确认：
+1. 原 `output_contract` 每个字段都存在且有可靠值（或如实 `null` 并解释），`validate` 无缺失告警；
+2. 正文编号连续、正文—文末双向 1:1 同步（`qa_report.json` 中无断号/悬空项）；
+3. 每条合并都有 `dedup_log` 依据，同名同姓未误合并项在 `non_merge_decisions[]`；
+4. 未引用孤儿条目保留在 `warnings[]` 而非删除；缺 DOI 字段在 `not_reported[]`，零编造；
+5. `status` 诚实：全部通过才 `complete`，否则 `partial` 并写明缺什么。可在预算内修复后重跑 Step 4–5，不伪填。
+
 ---
 
 ## 异常处置手册（Failure Modes）
@@ -84,3 +92,8 @@ python3 "$SKILL_DIR/scripts/make_result.py" validate --case /input/case.json --r
 - **加密 PDF（`rc=5`, `fatal: "encrypted"`）**：直接 `make_result.py finalize --answers '{"status":"refused","status_reason":"encrypted PDF requires password"}' --out /app/output/result.json`。
 - **纯图无文字层（`rc=4`, `fatal: "no_text"`）**：直接 `make_result.py finalize --answers '{"status":"undeterminable","status_reason":"scanned PDF without extractable text"}' --out /app/output/result.json`。
 - **文献字段缺失或未引用孤儿条目**：缺失字段保留在 `not_reported[]`（严禁编造 DOI）；未引用条目保留在 `warnings[]` 由人工决定增删。
+- **文献库为空（`library.json` 无条目）**：稿件保持原状，待插引句一律保留 `[NEEDS_CITE_HINT]` 并写入 `human_confirm`；零编造题录，`status="partial"`。
+- **目标规范未指定**：默认 `gbt7714`（顺序编码制）并在 `uncertainty` 记录默认假设；任务正文或 `case.json` 明确指定时从其指定。
+- **同名同姓作者的不同论文**：绝不合并，两条均保留并在 `non_merge_decisions[]` 记录判定依据；仅当 DOI 精确相同或归一化标题+首作者姓氏+年份跨度 ≤3 年同时成立才可合并。
+- **稿件与文献库均无任何可读内容**：直接 `finalize --answers '{"status":"unable","status_reason":"..."}'`，写明缺失文件类型，不凭任务猜写。
+- **`verify_citations` 报 `topic_alignment` 错配**：说明论断与所引文献语义不重合——优先修正所引条目或换用更贴切文献；若无更优候选，降级为 `warnings` 并写入 `human_confirm`，绝不强行保留错配引用冒充通过。
