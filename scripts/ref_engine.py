@@ -220,6 +220,9 @@ def format_gbt_authors(authors: list[str]) -> str:
 
 
 def format_entry(ent: dict, idx: int, style: str) -> str:
+    # 著者—出版年制 (author_year / author-year / harvard) shares the APA
+    # author-date machinery; normalize once here so every caller agrees.
+    style = {"author_year": "apa", "author-year": "apa", "harvard": "apa"}.get(style, style)
     auths = ", ".join(ent.get("authors") or []) or "Unknown Author"
     title = ent.get("title") or "[Title not reported]"
     year = ent.get("year") or "n.d."
@@ -340,6 +343,7 @@ def match_orig_ref_text(raw_ref_text: str, entries: list[dict]) -> str | None:
 
 
 def cmd_renumber(ms_path: str, lib_path: str, style: str, out_path: str):
+    style = {"author_year": "apa", "author-year": "apa", "harvard": "apa"}.get(style, style)
     ms = json.load(open(ms_path, encoding="utf-8"))
     lib = json.load(open(lib_path, encoding="utf-8"))
     entries = lib.get("entries", [])
@@ -545,7 +549,7 @@ def main(argv=None):
     pr = sub.add_parser("renumber")
     pr.add_argument("--manuscript", required=True)
     pr.add_argument("--library", required=True)
-    pr.add_argument("--style", default="gbt7714", choices=["gbt7714", "apa", "ieee"])
+    pr.add_argument("--style", default="gbt7714", choices=["gbt7714", "apa", "ieee", "author_year", "author-year", "harvard"])
     pr.add_argument("--out", required=True)
 
     ps = sub.add_parser("suggest")
@@ -555,7 +559,7 @@ def main(argv=None):
 
     pf = sub.add_parser("format")
     pf.add_argument("--library", required=True)
-    pf.add_argument("--style", default="gbt7714", choices=["gbt7714", "apa", "ieee"])
+    pf.add_argument("--style", default="gbt7714", choices=["gbt7714", "apa", "ieee", "author_year", "author-year", "harvard"])
 
     a = ap.parse_args(argv)
     if a.cmd == "dedup":

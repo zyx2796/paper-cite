@@ -89,6 +89,7 @@ def verify(ms: dict, lib: dict, draft: dict, strict: bool = False, pedantic: boo
     edits_map = {e.get("sent_id"): e for e in edits if e.get("sent_id")}
     refs = draft.get("references") or []
     style = (draft.get("style") or "gbt7714").lower()
+    style = {"author_year": "apa", "author-year": "apa", "harvard": "apa"}.get(style, style)
 
     for sid in orig_sents:
         if sid not in edits_map:

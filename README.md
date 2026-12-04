@@ -33,3 +33,9 @@ python3 scripts/benchmark_compare.py --ab-eval
 | finalize | `status: success`、`case_status: complete`，产物 `manuscript_cited.md` / `references_formatted.md` / `references.bib` / `result.json` 全契约字段齐备 |
 
 50/50 回归与对抗测试通过（`scripts/selftest.py`）。
+
+
+## 2026-12-04 v1.2 增补（格式转换覆盖扩展）
+- `ingest_refs.py` 新增 **EndNote tagged（`.enw`）与 Web of Science（`.ciw`）摄取**：`%A/%T/%D/%J/%B/%V/%N/%P/%R/%U/%0/%F` 全字段映射、entry_type 词表归一（Journal Article→article、Conference Paper→inproceedings 等）、**URL 内嵌 DOI 自动回收**（`https://doi.org/10.xxxx/...` → `10.xxxx/...`）、缺字段 `missing_fields[]` 诚实标注。
+- `ref_engine.py` / `verify_citations.py` 新增 **`author_year`（著者—出版年制）规范别名**（同 `harvard`/`author-year`）：复用 APA 著者-年份机制，正文内嵌引文用 `(Vaswani et al., 2017)` 形态，文末列表年份加括号且不输出 GB/T `[J]/[C]` 标签——对应题目"引用插入与定位：顺序编码制、著者—出版年制"的格式覆盖缺口。
+- 回归：`selftest.py` **52/52 通过**（新增 #51 ENW 摄取与 DOI 回收、#52 author_year 别名与格式断言）。

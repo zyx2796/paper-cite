@@ -1,27 +1,58 @@
+# Resource manifest for Harbor evaluation harness.
+# All paths are relative to this directory (environment/).
+schema: weekly-skill.resources/1
+
 skill:
   name: weekly-skill
-  version: 2.0.0
-  domain: citation-and-reference-management
+  version: "1.2.0"
   entrypoint: ../SKILL.md
+
 runtime:
-  python: ">=3.10"
-  required_packages: []
-  optional_packages:
-    - pymupdf
-    - pypdf
-  optional_system_tools:
-    - pdftotext
-bundled_resources:
-  citation_styles: ../references/citation_styles.json
-  field_dictionary: ../references/field_dictionary.md
-  method: ../references/method.md
-  failure_modes: ../references/failure_modes.md
-  benchmark_results: ../references/benchmark_results.md
-  real_ab: ../references/real_ab.md
-  scripts:
-    - ../scripts/ingest_refs.py
-    - ../scripts/ref_engine.py
-    - ../scripts/verify_citations.py
-    - ../scripts/make_result.py
-    - ../scripts/benchmark_compare.py
-    - ../scripts/selftest.py
+  python: ">=3.8"
+  required: []
+  recommended: []
+  optional: []
+
+files:
+  - path: ../GITHUB_URL.txt
+    kind: metadata
+  - path: ../README.md
+    kind: doc
+  - path: ../SKILL.md
+    kind: skill
+  - path: ../environment/resources.yaml
+    kind: asset
+  - path: ../examples/ab_eval_cases.json
+    kind: benchmark
+  - path: ../examples/minimal_example.md
+    kind: example
+  - path: ../examples/result.example.json
+    kind: example
+  - path: ../references/benchmark_results.md
+    kind: benchmark
+  - path: ../references/citation_styles.json
+    kind: doc
+  - path: ../references/failure_modes.md
+    kind: doc
+  - path: ../references/field_dictionary.md
+    kind: doc
+  - path: ../references/method.md
+    kind: doc
+  - path: ../references/real_ab.md
+    kind: doc
+  - path: ../scripts/benchmark_compare.py
+    kind: cli
+  - path: ../scripts/ingest_refs.py
+    kind: cli
+  - path: ../scripts/make_result.py
+    kind: cli
+  - path: ../scripts/ref_engine.py
+    kind: cli
+  - path: ../scripts/selftest.py
+    kind: cli
+  - path: ../scripts/verify_citations.py
+    kind: cli
+
+assets:
+  binary: []
+  note: All bundled files are UTF-8 text; zero binary assets shipped.

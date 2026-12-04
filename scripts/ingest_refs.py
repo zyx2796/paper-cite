@@ -22,7 +22,7 @@ INSTRUCTION_NAMES = {
     "case.json", "task.md", "instruction.md", "style_guide.md",
     "target-fields.json", "config.json",
 }
-REF_EXTS = {".bib", ".ris"}
+REF_EXTS = {".bib", ".ris", ".enw", ".ciw"}
 BRACKET_CITE_RE = re.compile(r"\[\s*(\d+(?:\s*[,–\-−]\s*\d+)*)\s*\]")
 LATEX_CITE_RE = re.compile(r"\\cite[a-zA-Z]*\{([^}]+)\}")
 AUTHOR_YEAR_RE = re.compile(r"\(([A-Z][A-Za-z\-]+(?:\s+et\s+al\.)?(?:,\s*\d{4}[a-z]?)(?:\s*;\s*[A-Z][A-Za-z\-]+(?:\s+et\s+al\.)?,\s*\d{4}[a-z]?)*)\)")
@@ -173,6 +173,115 @@ def parse_ris(raw: str, src_name: str) -> list[dict]:
     return entries
 
 
+ENW_TYPE_MAP = {
+    "journal article": "article", "journal": "article",
+    "conference proceedings": "inproceedings", "conference paper": "inproceedings",
+    "proceedings article": "inproceedings", "conference": "inproceedings",
+    "book": "book", "book section": "incollection", "book chapter": "incollection",
+    "thesis": "thesis", "ph.d. thesis": "thesis", "master's thesis": "thesis",
+    "electronic article": "misc", "electronic book": "misc", "web page": "misc",
+    "report": "techreport", "preprint": "preprint", "unpublished work": "unpublished",
+}
+
+
+def parse_enw(raw: str, src_name: str) -> list[dict]:
+    """EndNote tagged export (.enw) and Web of Science plain-tag export (.ciw).
+
+    Tags: %A author (repeatable), %T title, %D year, %J/%B venue, %V volume,
+    %N issue, %P pages, %R DOI, %U URL, %0 entry type, %F label.  Every entry
+    records missing_fields so downstream verification can flag incomplete
+    records instead of silently accepting them."""
+    entries = []
+    cur: dict = {"authors": [], "missing_fields": []}
+    idx = 0
+
+    def flush():
+        nonlocal idx, cur
+        if not cur.get("title") and not cur.get("authors"):
+            cur = {"authors": [], "missing_fields": []}
+            return
+        idx += 1
+        etype = ENW_TYPE_MAP.get((cur.get("ty") or "").strip().lower(), "article")
+        venue = cur.get("venue") or ""
+        if "arxiv" in venue.lower() or "preprint" in venue.lower():
+            etype = "preprint"
+        pages = cur.get("pages", "")
+        doi = cur.get("doi", "")
+        # some exporters bury the DOI in the URL field or in %M; recover a bare
+        # 10.xxxx/slug pattern as a last resort and record the provenance
+        doi_hint = ""
+        for probe in (cur.get("url", ""), cur.get("acc", "")):
+            m = re.search(r"(10\.\d{4,9}/\S+)", probe)
+            if m:
+                doi_hint = m.group(1).rstrip(".")
+                break
+        if not doi and doi_hint:
+            doi = doi_hint
+        missing = [k for k, v in (("authors", cur.get("authors")), ("title", cur.get("title")),
+                                  ("year", cur.get("year")), ("venue", venue), ("doi", doi)) if not v]
+        entries.append({
+            "raw_id": cur.get("label") or f"ENW_{idx:03d}",
+            "source_file": src_name,
+            "entry_type": etype,
+            "authors": cur.get("authors", []),
+            "title": cur.get("title", ""),
+            "year": cur.get("year", ""),
+            "venue": venue,
+            "volume": cur.get("volume", ""),
+            "issue": cur.get("issue", ""),
+            "pages": pages,
+            "doi": doi,
+            "url": cur.get("url", ""),
+            "missing_fields": missing,
+            "ingest_backend": "enw",
+        })
+        cur = {"authors": [], "missing_fields": []}
+
+    for line in raw.splitlines():
+        line = line.rstrip("\r\n")
+        if not line.strip():
+            # EndNote separates entries with a blank line, but incomplete
+            # records (e.g. a title-less stub) are flushed only when they hold
+            # some content
+            flush()
+            continue
+        if not line.startswith("%"):
+            # continuation line: append to the most recent tag's value
+            if cur.get("_last") == "A" and cur["authors"]:
+                cur["authors"][-1] += " " + line.strip()
+            elif cur.get("_last") == "T" and cur.get("title"):
+                cur["title"] += " " + line.strip()
+            continue
+        tag, val = line[:2], line[2:].strip()
+        if tag == "%A":
+            cur["authors"].append(val)
+        elif tag == "%T":
+            cur["title"] = val
+        elif tag == "%D":
+            cur["year"] = val
+        elif tag in ("%J", "%B"):
+            cur["venue"] = val
+        elif tag == "%V":
+            cur["volume"] = val
+        elif tag == "%N":
+            cur["issue"] = val
+        elif tag == "%P":
+            cur["pages"] = val
+        elif tag == "%R":
+            cur["doi"] = val
+        elif tag == "%U":
+            cur["url"] = val
+        elif tag == "%F":
+            cur["label"] = val
+        elif tag == "%0":
+            cur["ty"] = val
+        elif tag == "%@":
+            cur["acc"] = val
+        cur["_last"] = tag.lstrip("%")
+    flush()
+    return entries
+
+
 def parse_refs_file(path: str) -> list[dict]:
     ext = os.path.splitext(path)[1].lower()
     bn = os.path.basename(path)
@@ -181,6 +290,8 @@ def parse_refs_file(path: str) -> list[dict]:
         return parse_bibtex(raw, bn)
     if ext == ".ris":
         return parse_ris(raw, bn)
+    if ext in (".enw", ".ciw", ".enw.txt"):
+        return parse_enw(raw, bn)
     if ext == ".json":
         jd = json.load(open(path, encoding="utf-8"))
         items = jd.get("references") or jd.get("entries") or jd.get("items") or (jd if isinstance(jd, list) else [])

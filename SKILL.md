@@ -1,11 +1,11 @@
 ---
 name: weekly-skill
-description: Academic citation insertion, sequential renumbering & bidirectional sync, explainable reference deduplication (DOI/title/preprint-to-journal without over-merging same-surname authors), GB/T 7714-2015 / APA / IEEE / BibTeX formatting, and 7-dimension deterministic verification skill. Use whenever a task requires organizing, deduplicating, renumbering, formatting, or verifying citations and reference lists.
+description: Academic citation insertion, sequential renumbering & bidirectional sync, explainable reference deduplication (DOI/title/preprint-to-journal without over-merging same-surname authors), GB/T 7714-2015 / APA (含 author_year 著者-出版年制别名) / IEEE / BibTeX formatting, and 7-dimension deterministic verification skill. Use whenever a task requires organizing, deduplicating, renumbering, formatting, or verifying citations and reference lists.
 ---
 
 # 写作04｜参考文献与引用管理：去重归并、双向重排与来源核验
 
-本 Skill 将科研稿件（Markdown / LaTeX `.tex` / `.txt` / `.json` / PDF）与多源文献库（BibTeX `.bib` / RIS `.ris` / JSON）转化为**正文编号连续、正文—文末双向 100% 同步、重复文献可解释去重、格式符合目标规范、无编造 DOI/文献**的完整可编辑产物集（`result.json`、`manuscript_cited.md`、`references_formatted.md`、`references.bib`）。
+本 Skill 将科研稿件（Markdown / LaTeX `.tex` / `.txt` / `.json` / PDF）与多源文献库（BibTeX `.bib` / RIS `.ris` / EndNote `.enw`、Web of Science `.ciw` / JSON）转化为**正文编号连续、正文—文末双向 100% 同步、重复文献可解释去重、格式符合目标规范、无编造 DOI/文献**的完整可编辑产物集（`result.json`、`manuscript_cited.md`、`references_formatted.md`、`references.bib`）。
 
 核心工程护栏：
 1. **可解释文献去重与防误合并（`ref_engine.py dedup`）**：按 DOI 精确匹配或归一化标题+首作者姓氏（含年份跨度 `>3` 年防误合并护栏）合并预印本与期刊正式版并记录 `dedup_log[]`；**同名同姓作者的不同论文绝不误合并**，强制写入 `non_merge_decisions[]`；
@@ -51,7 +51,7 @@ python3 "$SKILL_DIR/scripts/ref_engine.py" suggest --manuscript /app/work/parsed
 SKILL_DIR="/skills/weekly-skill"
 [ -f "$SKILL_DIR/scripts/ref_engine.py" ] || SKILL_DIR="$(cd "$(dirname "$(find /skills /app -maxdepth 4 -name 'ref_engine.py' 2>/dev/null | head -n 1)")/.." && pwd)"
 python3 "$SKILL_DIR/scripts/ref_engine.py" dedup --library /app/work/parsed/library.json --out /app/work/library_deduped.json
-python3 "$SKILL_DIR/scripts/ref_engine.py" renumber --manuscript /app/work/parsed/manuscript.json --library /app/work/library_deduped.json --style <gbt7714|apa|ieee> --out /app/work/citation_draft.json
+python3 "$SKILL_DIR/scripts/ref_engine.py" renumber --manuscript /app/work/parsed/manuscript.json --library /app/work/library_deduped.json --style <gbt7714|apa|author_year|ieee> --out /app/work/citation_draft.json
 ```
 - 若稿件中存在 `[NEEDS_CITE_HINT]` 句且文献库有明确对应文献，可在 `citation_draft.json` 中插入 `\cite{key}` 或对应序号后重跑 `renumber` 保持连续编号；严禁插入文献库中不存在的文献或编造 DOI。
 

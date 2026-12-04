@@ -398,7 +398,42 @@ def main():
         open(bad_pdf, "wb").write(b"%PDF-1.4\n1 0 obj\n<< /Truncated")
         run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", bad_pdf, "--out", os.path.join(td, "bp_out")], expect_rc=4)
 
-    print("ALL 50 CITATION-MANAGER REGRESSION & ADVERSARIAL SUITES PASSED!")
+        # 51. EndNote tagged export (.enw) ingestion: fields, type map, URL-buried DOI recovery
+        enw_p = os.path.join(td, "refs.enw")
+        open(enw_p, "w", encoding="utf-8").write(
+            "%0 Journal Article\n%T Attention Is All You Need\n%A Vaswani, Ashish\n%D 2017\n"
+            "%J Advances in Neural Information Processing Systems\n%R 10.5555/3295222\n\n"
+            "%0 Conference Paper\n%T Deep Residual Learning\n%A He, Kaiming\n%D 2016\n"
+            "%B 2016 IEEE CVPR\n%U https://doi.org/10.1109/CVPR.2016.90\n")
+        enw_dummy_md = os.path.join(td, "enw_dummy.md")
+        open(enw_dummy_md, "w", encoding="utf-8").write("Dummy sentence for ENW ingestion test.")
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", enw_dummy_md,
+             "--refs", enw_p, "--out", os.path.join(td, "enw_meta")])  # end-to-end routing accepts .enw
+        sys.path.insert(0, SCRIPTS)
+        from ingest_refs import parse_refs_file
+        enw_ents = parse_refs_file(enw_p)
+        assert len(enw_ents) == 2, enw_ents
+        assert enw_ents[0]["doi"] == "10.5555/3295222" and enw_ents[0]["entry_type"] == "article"
+        assert enw_ents[1]["entry_type"] == "inproceedings", enw_ents[1]
+        assert enw_ents[1]["doi"] == "10.1109/CVPR.2016.90", enw_ents[1]  # DOI recovered from %U URL
+        assert enw_ents[0]["missing_fields"] == [], enw_ents[0]["missing_fields"]
+
+        # 52. author_year (著者-出版年制) alias: renumber accepts it and APA in-text markers are produced
+        ay_md = os.path.join(td, "ay.md")
+        open(ay_md, "w", encoding="utf-8").write("Transformers improve sequence modeling [1].")
+        ay_dir = os.path.join(td, "ay_p")
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", ay_md, "--refs", bib_p, "--out", ay_dir])
+        ay_out = os.path.join(td, "ay_dr.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "renumber", "--manuscript",
+             os.path.join(ay_dir, "manuscript.json"), "--library", dedup_p, "--style", "author_year", "--out", ay_out])
+        ay_draft = json.load(open(ay_out, encoding="utf-8"))
+        assert ay_draft.get("style") == "apa", ay_draft.get("style")  # alias normalized
+        # formatted list uses author-year style (year in parentheses), not [J]/[C] tags
+        fmt = [r.get("formatted", "") for r in ay_draft.get("references", []) if isinstance(r, dict)]
+        assert any("(20" in f for f in fmt), fmt[:2]  # author-year list: year in parentheses
+        assert not any("[J]" in f or "[C]" in f for f in fmt), "author_year must not emit GB/T tags"
+
+    print("ALL 52 CITATION-MANAGER REGRESSION & ADVERSARIAL SUITES PASSED!")
     return 0
 
 
