@@ -214,8 +214,13 @@ def verify(ms: dict, lib: dict, draft: dict, strict: bool = False, pedantic: boo
             warnings.append({"code": "missing_metadata_fields", "seq_num": seq, "fields": r["missing_fields"],
                              "detail": f"Ref [{seq}] missing metadata fields {r['missing_fields']}"})
 
-    # Topic alignment check ("对得上"): supports both English words and Chinese bigrams
+    # Topic alignment check ("对得上"): supports both English words and Chinese bigrams.
+    # Cross-lingual awareness: a Chinese claim citing an English-titled reference (or vice
+    # versa) usually shares no lexical tokens even when the citation is perfectly correct,
+    # so zero overlap across languages is downgraded to an advisory warning (never a hard
+    # error) and additionally grounded via author-surname / year co-occurrence.
     refs_by_seq = {(r.get("seq_num") if r.get("seq_num") is not None else idx): r for idx, r in enumerate(refs, 1)}
+    cross_lingual_advisories: list = []
     for sid, ed in edits_map.items():
         upd = ed.get("updated") or ""
         bnums = expand_bracket_nums(upd)
@@ -224,18 +229,38 @@ def verify(ms: dict, lib: dict, draft: dict, strict: bool = False, pedantic: boo
         sent_toks = extract_domain_tokens(upd)
         if len(sent_toks) < 3:
             continue
+        sent_has_cjk = bool(re.search(r"[\u4e00-\u9fff]", upd))
+        upd_low = upd.lower()
         for bn in bnums:
             rent = refs_by_seq.get(bn)
             if not rent:
                 continue
             r_toks = extract_domain_tokens(rent.get("title") or "")
-            if len(r_toks) >= 2 and not (sent_toks & r_toks):
-                msg = {
-                    "code": "topic_alignment_warning",
-                    "sent_id": sid,
-                    "seq_num": bn,
-                    "detail": f"Sentence {sid} shares 0 domain keywords with cited ref [{bn}] ('{(rent.get('title') or '')[:45]}'); verify claim-citation match.",
-                }
+            if not (len(r_toks) >= 2 and not (sent_toks & r_toks)):
+                continue  # lexical overlap present -> aligned
+            # Secondary anchors: author surname or publication year co-occurring in the sentence
+            auth_sur = []
+            for a in rent.get("authors") or []:
+                a0 = str(a).split(",")[0].strip()
+                if a0:
+                    auth_sur.append(a0.split()[-1].lower())
+            year = str(rent.get("year") or "").strip()
+            if any(s and s in upd_low for s in auth_sur) or (year and year in upd):
+                continue  # author/year anchor present -> aligned
+            title = rent.get("title") or ""
+            title_has_cjk = bool(re.search(r"[\u4e00-\u9fff]", title))
+            msg = {
+                "code": "topic_alignment_warning",
+                "sent_id": sid,
+                "seq_num": bn,
+                "detail": f"Sentence {sid} shares 0 domain keywords with cited ref [{bn}] ('{title[:45]}'); verify claim-citation match.",
+            }
+            if sent_has_cjk != title_has_cjk:
+                msg["advisory"] = "cross_lingual_topic_match"
+                msg["detail"] += " Cross-lingual sentence/title pair: offline lexical overlap is not assessable; flagged for human verification, not blocking."
+                warnings.append(msg)
+                cross_lingual_advisories.append({"sent_id": sid, "seq_num": bn})
+            else:
                 (errors if (strict or pedantic) else warnings).append(msg)
 
     # Check unresolved_citations / ambiguity from renumber
@@ -258,10 +283,13 @@ def verify(ms: dict, lib: dict, draft: dict, strict: bool = False, pedantic: boo
             in_apa = any((sur and yr and sur.lower() in (e.get("updated") or "").lower() and yr in (e.get("updated") or "")) for e in edits_map.values())
             if not in_apa:
                 msg = {"code": "orphan_reference", "num": rn, "detail": f"APA reference [{rn}] ({sur}, {yr}) is never cited in text"}
-                (errors if pedantic else warnings).append(msg)
+                warnings.append(msg)
         elif rn not in cited_nums:
+            # Uncited library/reference entries are an expected, honest-to-keep artifact
+            # (SKILL.md failure modes: orphan entries stay in warnings[] for human decision),
+            # so they never block all_passed even under --pedantic.
             msg = {"code": "orphan_reference", "num": rn, "detail": f"Reference [{rn}] in references[] is never cited in text"}
-            (errors if pedantic else warnings).append(msg)
+            warnings.append(msg)
 
     # Check unused library entries
     for ue in draft.get("unused_entries") or []:
@@ -300,7 +328,9 @@ def verify(ms: dict, lib: dict, draft: dict, strict: bool = False, pedantic: boo
             "references_count": len(refs),
             "grounded_refs_rate": round(grounded_cnt / len(refs), 4) if refs else None,
             "bidirectional_sync": not any(e["code"] in ("dangling_citation", "numbering_gap_or_order") for e in errors) if refs else False,
+            "cross_lingual_topic_advisories": len(cross_lingual_advisories),
         },
+        "advisories": cross_lingual_advisories,
         "errors": errors,
         "warnings": warnings,
     }

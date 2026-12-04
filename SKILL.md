@@ -61,7 +61,7 @@ SKILL_DIR="/skills/weekly-skill"
 [ -f "$SKILL_DIR/scripts/verify_citations.py" ] || SKILL_DIR="$(cd "$(dirname "$(find /skills /app -maxdepth 4 -name 'verify_citations.py' 2>/dev/null | head -n 1)")/.." && pwd)"
 python3 "$SKILL_DIR/scripts/verify_citations.py" /app/work/parsed/manuscript.json /app/work/library_deduped.json /app/work/citation_draft.json --out /app/work/qa_report.json --strict --pedantic
 ```
-若 `all_passed: false`，按 `errors[]` 修正后重跑至 `all_passed: true`。
+若 `all_passed: false`：`errors[]` 只含**可修复项**（断号/悬空引用/编号乱序/格式违规/图注错挂/伪造 DOI/误合并冲突/占位符），逐条修正后重跑至 `all_passed: true`（通常 1-2 轮）。**注意**：中文论断引用英文题录（或反之）而词面零重合时，门禁自动降级为 `warnings` 中的跨语言 advisory（`advisory: cross_lingual_topic_match`，按作者姓氏/年份共现锚点二次判定）——它**不阻塞交付**，但必须逐条复核并在 `uncertainty`/`human_confirm` 中保留（离线无法跨语言判定语义匹配，绝不冒充已核验）；孤儿文献条目始终是 `warnings`（诚实保留待人工增删），同样不阻塞。
 
 ### Step 5：装配全契约 `result.json` 与多格式产物并终检（预算 ≤ 4 次请求）
 ```bash
@@ -97,3 +97,6 @@ python3 "$SKILL_DIR/scripts/make_result.py" validate --case /input/case.json --r
 - **同名同姓作者的不同论文**：绝不合并，两条均保留并在 `non_merge_decisions[]` 记录判定依据；仅当 DOI 精确相同或归一化标题+首作者姓氏+年份跨度 ≤3 年同时成立才可合并。
 - **稿件与文献库均无任何可读内容**：直接 `finalize --answers '{"status":"unable","status_reason":"..."}'`，写明缺失文件类型，不凭任务猜写。
 - **`verify_citations` 报 `topic_alignment` 错配**：说明论断与所引文献语义不重合——优先修正所引条目或换用更贴切文献；若无更优候选，降级为 `warnings` 并写入 `human_confirm`，绝不强行保留错配引用冒充通过。
+- **跨语言稿件（中文论断 + 英文题录）**：词面零重合自动降级为 `cross_lingual_topic_match` advisory（不阻塞）；若句中含作者姓氏或年份共现则视为已锚定不报。每条 advisory 都要人工复核后写入 `uncertainty`。
+- **未引用的孤儿文献条目**：始终保留在 `warnings[]`（诚实交付，不删不编造），交人工决定增删；`--pedantic` 下也不再判 error。
+- **finalize 崩溃或产物缺失兜底**：任何脚本异常退出（非 0/1/2/3/4/5 已知码）时，改用 `make_result.py finalize --answers '{"status":"partial","status_reason":"<脚本失败点>"}'` 直接落盘诚实 partial `result.json`，并重读 `output_contract` 手工补齐可交付字段——`/app/output` 不得空手而归。

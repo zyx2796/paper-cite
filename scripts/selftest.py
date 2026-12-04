@@ -115,9 +115,46 @@ def main():
         check_err(lambda d: d["manuscript_edits"][0].__setitem__("reason", "TODO"), "placeholder_found")
         check_err(lambda d: d["manuscript_edits"][0].__setitem__("reason", ""), "missing_edit_reason")
 
-        # 19-20. Pedantic orphan_reference & format_style_violation
-        check_err(lambda d: d["references"].append({"seq_num": 4, "canonical_id": "REF001", "formatted": "No tag"}), "orphan_reference", pedantic=True)
-        check_err(lambda d: d["references"][0].__setitem__("formatted", "[1] Missing tag."), "format_style_violation", pedantic=True)
+        # 19-20. Pedantic format_style_violation stays an error; orphan_reference is now
+        # always a warning (uncited entries are kept honestly for human decision, never block).
+        d = json.loads(json.dumps(draft))
+        d["references"].append({"seq_num": 4, "canonical_id": "REF001", "formatted": "No tag"})
+        dp = os.path.join(td, "bad_orphan_pedantic.json")
+        json.dump(d, open(dp, "w", encoding="utf-8"))
+        rep = json.loads(run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), ms_json, dedup_p, dp, "--strict", "--pedantic"], expect_rc=1))
+        assert any(e["code"] == "format_style_violation" for e in rep["errors"]), rep
+        assert any(w["code"] == "orphan_reference" for w in rep["warnings"]), rep
+        assert not any(e["code"] == "orphan_reference" for e in rep["errors"]), rep
+
+        # 20b. Cross-lingual claim-title pair (Chinese sentence, English title, no author/year
+        # anchor) => advisory warning, NOT an error: offline lexical overlap is not assessable
+        # across languages and must never block delivery.
+        d = json.loads(json.dumps(draft))
+        d["manuscript_edits"][0]["updated"] = "循环Kcnt2蛋白在结肠炎模型中显著调节免疫应答 [1]."
+        dp = os.path.join(td, "bad_crosslingual.json")
+        json.dump(d, open(dp, "w", encoding="utf-8"))
+        rep = json.loads(run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), ms_json, dedup_p, dp, "--strict", "--pedantic"]))
+        assert rep["all_passed"] is True, rep
+        assert any(w["code"] == "topic_alignment_warning" and w.get("advisory") == "cross_lingual_topic_match" for w in rep["warnings"]), rep
+        assert rep["metrics"]["cross_lingual_topic_advisories"] >= 1, rep
+
+        # 20c. Same-language zero-overlap claim-title pair stays an error under --strict
+        # (a genuinely unsupported claim-citation match).
+        d = json.loads(json.dumps(draft))
+        d["manuscript_edits"][0]["updated"] = "Quantum bakeoff algorithms optimize pastry laminations [1]."
+        dp = os.path.join(td, "bad_samelang_mismatch.json")
+        json.dump(d, open(dp, "w", encoding="utf-8"))
+        rep = json.loads(run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), ms_json, dedup_p, dp, "--strict"], expect_rc=1))
+        assert any(e["code"] == "topic_alignment_warning" for e in rep["errors"]), rep
+
+        # 20d. Author-surname / year co-occurrence anchors suppress the cross-lingual advisory
+        d = json.loads(json.dumps(draft))
+        d["manuscript_edits"][0]["updated"] = "循环Kcnt2蛋白在结肠炎模型中显著调节免疫应答，与 Liu 等人 2020 年的发现一致 [1]."
+        dp = os.path.join(td, "bad_author_anchor.json")
+        json.dump(d, open(dp, "w", encoding="utf-8"))
+        rep = json.loads(run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), ms_json, dedup_p, dp, "--strict", "--pedantic"]))
+        assert rep["all_passed"] is True, rep
+        assert rep["metrics"]["cross_lingual_topic_advisories"] == 0, rep
 
         # 21. APA & IEEE formatting
         apa_out = json.loads(run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "format", "--library", dedup_p, "--style", "apa"]))
@@ -310,7 +347,9 @@ def main():
         # 42. P0-2: canonical_id spoofing (keep valid REF001 but fabricate title/year/doi) MUST fail fabricated_doi_or_ref
         check_err(lambda d: d["references"][0].update({"title": "A Completely Fabricated Title About Quantum Gravity", "year": "2024", "doi": "10.9999/fabricated.2024.0001"}), "fabricated_doi_or_ref")
 
-        # 43. P0-3: Chinese manuscript without spaces after '。' splits into 4 sentences & detects Chinese topic mismatch under --strict
+        # 43. P0-3: Chinese manuscript without spaces after '。' splits into 3 sentences;
+        # Chinese claims citing English-titled refs produce cross-lingual ADVISORY warnings
+        # (honest, non-blocking) instead of hard errors that no agent could ever fix.
         zh_md = os.path.join(td, "zh_ms.md")
         open(zh_md, "w", encoding="utf-8").write(
             "环状RNA在肠道免疫调节中发挥重要作用\\cite{liu2020_a}。"
@@ -323,8 +362,12 @@ def main():
         assert zh_ms["sentences_count"] == 3 and zh_ms["sentences"][2]["needs_citation_hint"] is True, zh_ms
         zh_dr = os.path.join(td, "zh_dr.json")
         run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "renumber", "--manuscript", os.path.join(zh_dir, "manuscript.json"), "--library", dedup_p, "--style", "gbt7714", "--out", zh_dr])
-        zh_qa = json.loads(run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), os.path.join(zh_dir, "manuscript.json"), dedup_p, zh_dr, "--strict"], expect_rc=1))
-        assert any(e["code"] == "topic_alignment_warning" for e in zh_qa["errors"]), zh_qa
+        zh_qa = json.loads(run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), os.path.join(zh_dir, "manuscript.json"), dedup_p, zh_dr, "--strict"]))
+        assert zh_qa["all_passed"] is True, zh_qa
+        assert any(w["code"] == "topic_alignment_warning" and w.get("advisory") == "cross_lingual_topic_match" for w in zh_qa["warnings"]), zh_qa
+        assert zh_qa["metrics"]["cross_lingual_topic_advisories"] >= 2, zh_qa
+        # advisories must be surfaced for the result's uncertainty/human_confirm layer
+        assert len(zh_qa["advisories"]) >= 2, zh_qa
 
         # 44. P0-4: Manuscript tail References maps [1]/[2] by title/DOI even when .bib order is reversed!
         rev_ms = os.path.join(td, "rev_ms.md")

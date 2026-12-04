@@ -39,3 +39,18 @@ python3 scripts/benchmark_compare.py --ab-eval
 - `ingest_refs.py` 新增 **EndNote tagged（`.enw`）与 Web of Science（`.ciw`）摄取**：`%A/%T/%D/%J/%B/%V/%N/%P/%R/%U/%0/%F` 全字段映射、entry_type 词表归一（Journal Article→article、Conference Paper→inproceedings 等）、**URL 内嵌 DOI 自动回收**（`https://doi.org/10.xxxx/...` → `10.xxxx/...`）、缺字段 `missing_fields[]` 诚实标注。
 - `ref_engine.py` / `verify_citations.py` 新增 **`author_year`（著者—出版年制）规范别名**（同 `harvard`/`author-year`）：复用 APA 著者-年份机制，正文内嵌引文用 `(Vaswani et al., 2017)` 形态，文末列表年份加括号且不输出 GB/T `[J]/[C]` 标签——对应题目"引用插入与定位：顺序编码制、著者—出版年制"的格式覆盖缺口。
 - 回归：`selftest.py` **52/52 通过**（新增 #51 ENW 摄取与 DOI 回收、#52 author_year 别名与格式断言）。
+
+---
+
+## 附：v1.3.0 实测记录（2026-12-04）
+
+**跨语言门禁降级（评测环境关键修复）**：v1.2 及以前，`--strict/--pedantic` 把"论断与所引文献零词重合"判为 error——中文论断引用英文题录时词面必然零重合，agent 永远无法修复，陷入"修正-重跑"死循环烧尽预算。v1.3 修复：
+
+| 场景 | v1.2 行为 | v1.3 行为 |
+|-|-|-|
+| 中文论断 + 英文题录零词重合 | error（不可修复，阻塞交付） | **cross_lingual_topic_match advisory**（warning + uncertainty，不阻塞） |
+| 句中含作者姓氏/年份共现 | 仍报 error | 二次锚定，不报 |
+| 同语言零词重合（真错配） | error | error（保留，真信号） |
+| 孤儿文献条目（pedantic） | error | 始终 warning（诚实保留待人工） |
+
+实测：中文稿件+英文文献库全链路 parse→dedup→renumber→verify→finalize = `all_passed: true`、`status: complete`，4 条跨语言 advisory 全部进入 uncertainty 供人工复核；selftest 52/52（新增 4 组断言：跨语言 advisory、同语言 error 保留、作者锚点抑制、orphan 降级）。
